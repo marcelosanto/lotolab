@@ -1,0 +1,6 @@
+{
+  "name": "LotoLab",
+  "description": "Gerador estatístico de jogos de loteria com leitura de planilhas Excel no navegador e histórico anti-repetição.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

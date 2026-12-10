@@ -1,11 +1,30 @@
-<div align="center">
+# LotoLab — Gerador Estatístico e Conferidor de Loterias
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Aplicação web client-side para análise estatística de loterias (**Lotofácil**, **Mega-Sena** e **Quina**), geração de combinações com filtros combinatórios, conferência de acertos contra concursos importados e armazenamento anti-repetição no `localStorage`.
 
-  <h1>Built with AI Studio</h2>
+## Pasta de Planilhas Excel
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+As planilhas iniciais de cada modalidade estão organizadas na pasta `public/planilhas/`:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- `public/planilhas/lotofacil.xlsx`
+- `public/planilhas/megasena.xlsx`
+- `public/planilhas/quina.xlsx`
 
-</div>
+Ao alternar entre **Lotofácil** (tema roxo), **Mega-Sena** (tema verde) e **Quina** (tema azul), toda a interface adapta seu tema visual e carrega automaticamente a planilha correspondente da pasta, podendo também importar qualquer arquivo `.xlsx`, `.xls` ou `.csv` atualizado (como os do portal `asloterias.com.br`).
+
+## Funcionalidades
+
+- **Leitura local de Excel e CSV (SheetJS)**: localiza o cabeçalho `Concurso` e identifica automaticamente a modalidade pela quantidade de bolas e maior dezena sorteada.
+- **Motor Estatístico**: frequência total, recorrência nos últimos 30 concursos e atraso atual por dezena.
+- **Estratégias e Filtros Combinatórios**: Híbrido Ponderado (`40%` total + `35%` recente + `25%` atraso), Números Quentes, Números Atrasados e Aleatório com Filtros, além de dezenas fixas/excluídas no volante interativo.
+- **Jogos Salvos e Conferidor**:
+  - Memória local separada por modalidade (`loteria_salvos_lotofacil`, `loteria_salvos_megasena`, `loteria_salvos_quina`) com bloqueio de combinações repetidas.
+  - Conferência automática contra o último concurso importado (ou qualquer concurso da planilha), destacando visualmente as dezenas sorteadas, contagem de acertos e faixa de premiação.
+  - Exportação e importação de backup em `.json` e listagem em `.txt`.
+
+## Execução Local
+
+```bash
+npm install
+npm run dev
+```
