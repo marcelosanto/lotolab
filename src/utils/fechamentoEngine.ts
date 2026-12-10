@@ -13,16 +13,7 @@ import {
   sumNumbers,
 } from './lotteryConfig';
 
-export function binomial(n: number, k: number): number {
-  if (k < 0 || k > n) return 0;
-  if (k === 0 || k === n) return 1;
-  const r = Math.min(k, n - k);
-  let res = 1;
-  for (let i = 1; i <= r; i += 1) {
-    res = Math.round((res * (n - r + i)) / i);
-  }
-  return res;
-}
+import { binomial } from './combinations';
 
 function generateIndexCombinations(
   poolLen: number,
@@ -158,6 +149,7 @@ export interface FechamentoOutcome {
   coveredSubsets: number;
   coveragePercent: number;
   isExactCoverage: boolean;
+  evaluatedCandidates: number;
   rejectedByFilters: number;
   rejectedBySaved: number;
   notice?: string;
@@ -196,6 +188,7 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
       coveredSubsets: 0,
       coveragePercent: 0,
       isExactCoverage: true,
+      evaluatedCandidates: 0,
       rejectedByFilters: 0,
       rejectedBySaved: 0,
       notice: `Selecione pelo menos ${k + 1} dezenas no pool para realizar um fechamento de ${config.name}.`,
@@ -211,6 +204,7 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
       coveredSubsets: 0,
       coveragePercent: 0,
       isExactCoverage: false,
+      evaluatedCandidates: 0,
       rejectedByFilters: 0,
       rejectedBySaved: 0,
       notice: 'Para manter o cálculo rápido no navegador, utilize no máximo 22 dezenas no pool de fechamento.',
@@ -257,7 +251,7 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
   let rejectedBySaved = 0;
 
   // Precompute sub-combinations of `guarantee` indices out of `k` positions
-  const subPositions = generateIndexCombinations(k, guarantee, 500);
+  const subPositions = generateIndexCombinations(k, guarantee, binomial(k, guarantee));
 
   for (const idxCombo of rawCandidateIndices) {
     const numbers = idxCombo.map((idx) => sortedPool[idx]);
@@ -341,7 +335,8 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
       evaluatedTargetSubsets: targetSubsetMasks.length,
       coveredSubsets: 0,
       coveragePercent: 0,
-      isExactCoverage: useExactSubsets && useExactCandidates,
+      isExactCoverage: useExactSubsets,
+      evaluatedCandidates: rawCandidateIndices.length,
       rejectedByFilters,
       rejectedBySaved,
       notice:
@@ -352,7 +347,11 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
   // 3. Greedy Set Cover
   const totalEvaluated = targetSubsetMasks.length;
   const coveredFlag = new Uint8Array(totalEvaluated);
-  const usedCandidate = new Uint8Array(candidates.length);
+  const candidateIdsBySubset = Array.from({ length: totalEvaluated }, () => [] as number[]);
+  const gains = Int32Array.from(candidates, ({ coveredIds }, candidateId) => {
+    for (const subsetId of coveredIds) candidateIdsBySubset[subsetId].push(candidateId);
+    return coveredIds.length;
+  });
 
   const selectedGames: GeneratedGame[] = [];
   let coveredCount = 0;
@@ -365,15 +364,8 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
     let bestTieScore = -1;
 
     for (let c = 0; c < candidates.length; c += 1) {
-      if (usedCandidate[c]) continue;
+      const gain = gains[c];
       const cand = candidates[c];
-      let gain = 0;
-      const ids = cand.coveredIds;
-      for (let j = 0; j < ids.length; j += 1) {
-        if (coveredFlag[ids[j]] === 0) {
-          gain += 1;
-        }
-      }
 
       if (
         gain > bestGain ||
@@ -389,12 +381,12 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
       break;
     }
 
-    usedCandidate[bestIdx] = 1;
     const chosen = candidates[bestIdx];
     for (const id of chosen.coveredIds) {
       if (coveredFlag[id] === 0) {
         coveredFlag[id] = 1;
         coveredCount += 1;
+        for (const candidateId of candidateIdsBySubset[id]) gains[candidateId] -= 1;
       }
     }
 
@@ -416,15 +408,17 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
 
   const coveragePercent =
     totalEvaluated > 0
-      ? Number(((coveredCount / totalEvaluated) * 100).toFixed(1))
+      ? coveredCount === totalEvaluated
+        ? 100
+        : Math.min(99.9, Number(((coveredCount / totalEvaluated) * 100).toFixed(1)))
       : 0;
 
   let notice: string | undefined;
   if (coveragePercent < 100) {
     if (maxGames !== null && selectedGames.length >= maxGames) {
-      notice = `Limite de ${maxGames} jogos atingido com ${coveragePercent}% dos subconjuntos cobertos. Aumente o limite para buscar 100% de garantia.`;
+      notice = `Limite de ${maxGames} jogos atingido com ${coveragePercent}% dos subconjuntos avaliados cobertos.`;
     } else if (applyFilters && rejectedByFilters > 0) {
-      notice = `Cobertura parou em ${coveragePercent}% porque ${rejectedByFilters} candidatos do pool foram filtrados pelas regras de soma/pares/consecutivos.`;
+      notice = `Cobertura parou em ${coveragePercent}% dos subconjuntos avaliados. Os filtros rejeitaram ${rejectedByFilters} candidatos.`;
     }
   }
 
@@ -435,7 +429,8 @@ export function runFechamentoSetCover(options: FechamentoOptions): FechamentoOut
     evaluatedTargetSubsets: totalEvaluated,
     coveredSubsets: coveredCount,
     coveragePercent,
-    isExactCoverage: useExactSubsets && useExactCandidates,
+    isExactCoverage: useExactSubsets,
+    evaluatedCandidates: rawCandidateIndices.length,
     rejectedByFilters,
     rejectedBySaved,
     notice,

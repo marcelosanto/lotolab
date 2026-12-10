@@ -19,19 +19,19 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
     guaranteeOptions: [
       {
         guarantee: 14,
-        label: 'Garantir 14 pontos (se 14+ no grupo)',
+        label: '14 acertos',
         shortLabel: '14 pts',
         maxRecommendedPool: 19,
       },
       {
         guarantee: 13,
-        label: 'Garantir 13 pontos (se 13+ no grupo)',
+        label: '13 acertos',
         shortLabel: '13 pts',
         maxRecommendedPool: 18,
       },
       {
         guarantee: 12,
-        label: 'Garantir 12 pontos (se 12+ no grupo)',
+        label: '12 acertos',
         shortLabel: '12 pts',
         maxRecommendedPool: 17,
       },
@@ -79,19 +79,19 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
     guaranteeOptions: [
       {
         guarantee: 4,
-        label: 'Garantir Quadra (se 4+ no grupo)',
+        label: '4 acertos',
         shortLabel: 'Quadra (4)',
         maxRecommendedPool: 15,
       },
       {
         guarantee: 3,
-        label: 'Garantir Terno (se 3+ no grupo)',
+        label: '3 acertos',
         shortLabel: 'Terno (3)',
         maxRecommendedPool: 16,
       },
       {
         guarantee: 5,
-        label: 'Garantir Quina (se 5+ no grupo)',
+        label: '5 acertos',
         shortLabel: 'Quina (5)',
         maxRecommendedPool: 12,
       },
@@ -139,19 +139,19 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
     guaranteeOptions: [
       {
         guarantee: 3,
-        label: 'Garantir Terno (se 3+ no grupo)',
+        label: '3 acertos',
         shortLabel: 'Terno (3)',
         maxRecommendedPool: 16,
       },
       {
         guarantee: 4,
-        label: 'Garantir Quadra (se 4+ no grupo)',
+        label: '4 acertos',
         shortLabel: 'Quadra (4)',
         maxRecommendedPool: 14,
       },
       {
         guarantee: 2,
-        label: 'Garantir Duque (se 2+ no grupo)',
+        label: '2 acertos',
         shortLabel: 'Duque (2)',
         maxRecommendedPool: 20,
       },

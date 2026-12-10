@@ -15,7 +15,7 @@ import {
 import {
   loadFolderSpreadsheet,
   parseLotterySpreadsheet,
-} from './utils/excelParser';
+} from './utils/spreadsheetClient';
 import { generateGames } from './utils/generatorEngine';
 import { createDefaultFilterConfig, MODALITIES } from './utils/lotteryConfig';
 import { calculateStatistics } from './utils/statisticsEngine';
@@ -29,7 +29,7 @@ import {
   persistSavedGames,
 } from './utils/storage';
 
-type ActiveTab = 'gerador' | 'fechamento' | 'estatisticas' | 'salvos';
+type ActiveTab = 'gerador' | 'estatisticas' | 'salvos';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('gerador');
@@ -57,8 +57,9 @@ export default function App() {
   }));
 
   // Generator controls per modality
+  const [showFechamento, setShowFechamento] = useState(false);
   const [strategy, setStrategy] = useState<StrategyId>('hibrido');
-  const [gameCount, setGameCount] = useState<number>(5);
+  const [gameCount, setGameCount] = useState<number>(10);
   const [filtersByModality, setFiltersByModality] = useState<Record<ModalityId, FilterConfig>>(() => ({
     lotofacil: createDefaultFilterConfig('lotofacil'),
     megasena: createDefaultFilterConfig('megasena'),
@@ -113,12 +114,28 @@ export default function App() {
     persistSavedGames('quina', savedByModality.quina);
   }, [savedByModality.quina]);
 
-  const handleLoadFolderSpreadsheet = useCallback(async (targetModality: ModalityId) => {
+  const spreadsheetRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => spreadsheetRequest.current?.abort(), []);
+
+  const startSpreadsheetRequest = useCallback(() => {
+    spreadsheetRequest.current?.abort();
+    const controller = new AbortController();
+    spreadsheetRequest.current = controller;
     setUploadError(null);
     setUploadWarnings([]);
     setIsParsingFile(true);
+    return controller.signal;
+  }, []);
+
+  const handleLoadFolderSpreadsheet = useCallback(async (targetModality: ModalityId) => {
+    const signal = startSpreadsheetRequest();
     try {
-      const result = await loadFolderSpreadsheet(targetModality);
+      const result = await loadFolderSpreadsheet(targetModality, signal);
+      if (signal.aborted) return;
+      if (result.modality !== targetModality) {
+        throw new Error('A modalidade detectada na planilha não corresponde à modalidade selecionada.');
+      }
       setDrawsByModality((prev) => ({
         ...prev,
         [targetModality]: result.draws,
@@ -133,15 +150,16 @@ export default function App() {
       }));
       setUploadWarnings(result.warnings);
     } catch (err) {
+      if (signal.aborted) return;
       setUploadError(
         err instanceof Error
           ? err.message
           : 'Não foi possível carregar a planilha da pasta planilhas.'
       );
     } finally {
-      setIsParsingFile(false);
+      if (!signal.aborted) setIsParsingFile(false);
     }
-  }, []);
+  }, [startSpreadsheetRequest]);
 
   useEffect(() => {
     if (drawsByModality[modality].length === 0 && sourceInfoByModality[modality] === null) {
@@ -150,11 +168,10 @@ export default function App() {
   }, [modality, drawsByModality, sourceInfoByModality, handleLoadFolderSpreadsheet]);
 
   const handleFileImport = useCallback(async (file: File) => {
-    setUploadError(null);
-    setUploadWarnings([]);
-    setIsParsingFile(true);
+    const signal = startSpreadsheetRequest();
     try {
-      const result = await parseLotterySpreadsheet(file);
+      const result = await parseLotterySpreadsheet(file, signal);
+      if (signal.aborted) return;
       setDrawsByModality((prev) => ({
         ...prev,
         [result.modality]: result.draws,
@@ -171,15 +188,16 @@ export default function App() {
       setModality(result.modality);
       setGenerationNotice(null);
     } catch (err) {
+      if (signal.aborted) return;
       setUploadError(
         err instanceof Error
           ? err.message
           : 'Não foi possível ler a planilha selecionada.'
       );
     } finally {
-      setIsParsingFile(false);
+      if (!signal.aborted) setIsParsingFile(false);
     }
-  }, []);
+  }, [startSpreadsheetRequest]);
 
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -317,7 +335,6 @@ export default function App() {
 
   const navItems: Array<{ id: ActiveTab; label: string; mobileLabel: string }> = [
     { id: 'gerador', label: 'Gerador', mobileLabel: 'Gerar' },
-    { id: 'fechamento', label: 'Fechamento', mobileLabel: 'Fechar' },
     { id: 'estatisticas', label: 'Estatísticas', mobileLabel: 'Dados' },
     {
       id: 'salvos',
@@ -325,6 +342,14 @@ export default function App() {
       mobileLabel: `Salvos (${currentSaved.length})`,
     },
   ];
+
+  const mobileGeneratorHeader = activeTab === 'gerador'
+    ? {
+        lotofacil: 'max-lg:bg-purple-800',
+        megasena: 'max-lg:bg-emerald-800',
+        quina: 'max-lg:bg-blue-800',
+      }[modality]
+    : '';
 
   return (
     <div className={`min-h-screen flex flex-col text-slate-900 transition-colors duration-200 ${theme.pageBg}`}>
@@ -338,22 +363,23 @@ export default function App() {
 
       {/* Top Bar Contract: Brand Wordmark — Nav Links — 1 Primary Action */}
       {/* Non-sticky on mobile to keep viewport clean; sticky on md+ */}
-      <header className={`bg-white border-b ${theme.headerBorder} md:sticky md:top-0 z-30 transition-colors duration-200`}>
+      <header className={`bg-white ${mobileGeneratorHeader} border-b ${theme.headerBorder} md:sticky md:top-0 z-30 transition-colors duration-200`}>
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab('gerador');
+              setShowFechamento(false);
             }}
-            className={`text-lg font-extrabold tracking-tight font-display whitespace-nowrap shrink-0 ${theme.brandText}`}
+            className={`text-lg font-extrabold tracking-tight font-display whitespace-nowrap shrink-0 ${theme.brandText} ${mobileGeneratorHeader ? 'max-lg:text-white' : ''}`}
           >
             LotoLab
           </a>
 
           <nav
             aria-label="Navegação principal"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+            className={`hidden ${mobileGeneratorHeader ? 'lg:flex' : 'md:flex'} items-center gap-6 text-sm font-medium text-slate-600`}
           >
             {navItems.map((item) => {
               const active = activeTab === item.id;
@@ -374,7 +400,19 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          {activeTab === 'gerador' && (
+            <select
+              aria-label="Modalidade da loteria"
+              value={modality}
+              onChange={(event) => handleSwitchModality(event.target.value as ModalityId)}
+              className={`lg:hidden min-h-11 rounded-lg border px-3 text-sm font-semibold ${theme.softSurface}`}
+            >
+              {Object.values(MODALITIES).map((option) => (
+                <option key={option.id} value={option.id}>{option.name}</option>
+              ))}
+            </select>
+          )}
+          <div className={`items-center shrink-0 ${activeTab === 'gerador' ? 'hidden lg:flex' : 'flex'}`}>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -390,7 +428,7 @@ export default function App() {
         {/* Clean single-line mobile tab switcher */}
         <nav
           aria-label="Navegação mobile"
-          className="md:hidden border-t border-slate-100 px-2 grid grid-cols-4 text-xs font-medium text-slate-600"
+          className={`border-t px-2 grid grid-cols-3 text-xs font-medium ${mobileGeneratorHeader ? 'lg:hidden border-white/20 bg-black/15 text-white' : 'md:hidden border-slate-100 text-slate-600'}`}
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -400,9 +438,9 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 className={`min-h-[44px] py-2 border-b-2 text-center whitespace-nowrap cursor-pointer ${
-                  active
-                    ? `${theme.navActive} font-semibold`
-                    : 'border-transparent text-slate-600'
+                  mobileGeneratorHeader
+                    ? active ? 'border-white font-semibold' : 'border-transparent text-white/85'
+                    : active ? `${theme.navActive} font-semibold` : 'border-transparent text-slate-600'
                 }`}
               >
                 {item.mobileLabel}
@@ -412,7 +450,7 @@ export default function App() {
         </nav>
       </header>
 
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
+      <main className={`flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 ${activeTab === 'gerador' ? `flex flex-col gap-4 sm:gap-6 ${showFechamento ? '' : 'max-lg:pb-36'}` : 'space-y-4 sm:space-y-6'}`}>
         {/* Compact Modality Theme Switcher & Spreadsheet Source */}
         <section
           onDragOver={(e) => {
@@ -421,7 +459,7 @@ export default function App() {
           }}
           onDragLeave={() => setIsDraggingOver(false)}
           onDrop={handleDrop}
-          className={`bg-white border rounded-xl p-3.5 sm:p-5 transition-colors ${
+          className={`bg-white border rounded-xl p-3.5 sm:p-5 transition-colors ${activeTab === 'gerador' ? 'max-lg:order-last' : ''} ${
             isDraggingOver
               ? 'border-slate-900 bg-slate-50'
               : theme.cardBorder
@@ -429,7 +467,7 @@ export default function App() {
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-              <div className="grid grid-cols-3 sm:inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              <div className={`items-center p-1 bg-slate-100 rounded-lg ${activeTab === 'gerador' ? 'hidden lg:inline-flex' : 'grid grid-cols-3 sm:inline-flex'}`}>
                 {(['lotofacil', 'megasena', 'quina'] as ModalityId[]).map((id) => {
                   const mod = MODALITIES[id];
                   const active = modality === id;
@@ -536,6 +574,12 @@ export default function App() {
                 <Download className="w-3.5 h-3.5" />
                 <span>Baixar {modality}.xlsx</span>
               </a>
+              {activeTab === 'gerador' && (
+                <button type="button" disabled={isParsingFile} onClick={() => fileInputRef.current?.click()}
+                  className="col-span-2 min-h-11 rounded-lg border border-slate-200 text-xs font-medium disabled:opacity-60">
+                  {isParsingFile ? 'Lendo planilha…' : 'Importar planilha'}
+                </button>
+              )}
             </div>
           )}
 
@@ -561,14 +605,19 @@ export default function App() {
         </section>
 
         {/* Active View */}
-        {activeTab === 'gerador' && (
+        {activeTab === 'gerador' && !showFechamento && (
           <GeneratorWorkspace
+            key={modality}
             modality={modality}
             draws={currentDraws}
             stats={stats}
             summary={summary}
             strategy={strategy}
             onStrategyChange={setStrategy}
+            onOpenFechamento={() => {
+              setShowFechamento(true);
+              window.scrollTo({ top: 0 });
+            }}
             filters={currentFilters}
             onFiltersChange={(next) =>
               setFiltersByModality((prev) => ({ ...prev, [modality]: next }))
@@ -591,20 +640,35 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'fechamento' && (
-          <FechamentoView
-            modality={modality}
-            draws={currentDraws}
-            stats={stats}
-            filters={currentFilters}
-            savedSignatures={savedSignatures}
-            onSaveGame={handleSaveGame}
-            onSaveAllGames={(games) => handleSaveAllGames(games)}
-          />
+        {activeTab === 'gerador' && showFechamento && (
+          <div className="space-y-4">
+            <section className={`rounded-xl border bg-white p-4 ${theme.cardBorder}`}>
+              <button type="button" onClick={() => setShowFechamento(false)}
+                className={`min-h-11 text-sm font-semibold ${theme.brandText}`}>
+                <span aria-hidden="true">← </span>Voltar às estratégias
+              </button>
+              <h1 className="text-xl font-semibold">Fechamento matemático</h1>
+              <p className="mt-1 text-sm text-slate-600">
+                Selecione um grupo de dezenas e calcule jogos para cobrir os subconjuntos desse grupo.
+              </p>
+            </section>
+            <FechamentoView
+              key={modality}
+              modality={modality}
+              draws={currentDraws}
+              stats={stats}
+              filters={currentFilters}
+              savedSignatures={savedSignatures}
+              onSaveGame={handleSaveGame}
+              onSaveAllGames={handleSaveAllGames}
+            />
+          </div>
         )}
 
         {activeTab === 'estatisticas' && (
           <StatisticsView
+            key={modality}
+            draws={currentDraws}
             modality={modality}
             stats={stats}
             summary={summary}

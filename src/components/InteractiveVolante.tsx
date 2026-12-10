@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ModalityId, NumberStat } from '../types/lottery';
 import { MODALITIES, padTwoDigits } from '../utils/lotteryConfig';
 
@@ -29,6 +29,7 @@ export function InteractiveVolante({
 }: InteractiveVolanteProps) {
   const config = MODALITIES[modality];
   const theme = config.theme;
+  const instructionsId = useId();
   const [mode, setMode] = useState<VolanteMode>('fixar');
   const [hoveredNumber, setHoveredNumber] = useState<number | null>(null);
 
@@ -55,9 +56,9 @@ export function InteractiveVolante({
   };
 
   return (
-    <section className={`bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6`}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-        <div>
+    <section aria-label="Volante" className={`bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6`}>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 lg:pb-4 lg:border-b border-slate-100">
+        <div className="hidden lg:block">
           <h2 className="text-base font-semibold text-slate-900">
             Volante · {config.name}
           </h2>
@@ -67,44 +68,44 @@ export function InteractiveVolante({
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2">
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+          <div role="group" aria-label="Como marcar as dezenas" className="grid flex-1 grid-cols-2 lg:flex lg:flex-none items-center p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
+              aria-pressed={mode === 'fixar'}
               onClick={() => setMode('fixar')}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-11 lg:min-h-9 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 mode === 'fixar'
-                  ? 'bg-white text-slate-900 shadow-sm'
+                  ? theme.primaryBtn
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Fixar
+              Incluir em todos
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'excluir'}
               onClick={() => setMode('excluir')}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-11 lg:min-h-9 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 mode === 'excluir'
-                  ? 'bg-white text-slate-900 shadow-sm'
+                  ? theme.primaryBtn
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Excluir
+              Excluir de todos
             </button>
           </div>
 
-          {(fixedNumbers.length > 0 || excludedNumbers.length > 0) && (
-            <button
-              type="button"
-              onClick={onClearSelections}
-              className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Limpar
-            </button>
-          )}
         </div>
       </div>
 
-      <div className={`grid ${gridColsClass} gap-1.5 sm:gap-2 mt-4 sm:mt-5`}>
+      <p id={instructionsId} aria-live="polite" className="mt-3 text-sm leading-snug text-slate-600">
+        {mode === 'fixar'
+          ? 'Toque nas dezenas que devem entrar em todos os jogos gerados.'
+          : 'Toque nas dezenas que devem ficar fora de todos os jogos gerados.'}
+        {' '}Toque de novo para desmarcar.
+      </p>
+
+      <div role="group" aria-label="Dezenas" aria-describedby={instructionsId} className={`grid w-full ${gridColsClass} gap-1.5 sm:gap-2 mt-4 sm:mt-5`}>
         {stats.map((stat) => {
           const isFixed = fixedSet.has(stat.number);
           const isExcluded = excludedSet.has(stat.number);
@@ -129,7 +130,7 @@ export function InteractiveVolante({
               onMouseEnter={() => setHoveredNumber(stat.number)}
               onMouseLeave={() => setHoveredNumber(null)}
               onFocus={() => setHoveredNumber(stat.number)}
-              aria-label={`Dezena ${padTwoDigits(stat.number)}${isFixed ? ' fixada' : isExcluded ? ' excluída' : ''}`}
+              aria-label={`Dezena ${padTwoDigits(stat.number)}${isFixed ? ' incluída em todos os jogos' : isExcluded ? ' excluída de todos os jogos' : ''}`}
               className={`relative h-11 rounded-lg border font-mono tabular-nums text-sm font-semibold transition-all duration-150 flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${cellStyle}`}
             >
               <span>{padTwoDigits(stat.number)}</span>
@@ -146,11 +147,22 @@ export function InteractiveVolante({
         })}
       </div>
 
+      {(fixedNumbers.length > 0 || excludedNumbers.length > 0) && (
+        <div className="mt-3 space-y-1 text-xs text-slate-700 tabular-nums">
+          {fixedNumbers.length > 0 && <p><strong>Em todos os jogos</strong> · {fixedNumbers.map(padTwoDigits).join(', ')}</p>}
+          {excludedNumbers.length > 0 && <p><strong>Fora dos jogos</strong> · {excludedNumbers.map(padTwoDigits).join(', ')}</p>}
+          <button type="button" onClick={onClearSelections}
+            className="min-h-11 text-sm font-medium text-slate-600 underline underline-offset-4">
+            Limpar marcações
+          </button>
+        </div>
+      )}
+
       <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <div className="flex flex-wrap items-center gap-3 sm:gap-4">
           <span className="inline-flex items-center gap-1.5">
             <span className={`w-2.5 h-2.5 rounded-xs inline-block ${config.accentBg}`} />
-            <span>Fixa</span>
+            <span>Em todos</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-xs inline-block bg-rose-100 border border-rose-300" />

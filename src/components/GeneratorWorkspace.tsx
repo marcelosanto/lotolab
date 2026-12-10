@@ -1,5 +1,5 @@
 import { Bookmark, Check, ChevronDown, ChevronUp, Copy, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DrawRecord,
   FilterConfig,
@@ -9,9 +9,8 @@ import {
   NumberStat,
   StrategyId,
 } from '../types/lottery';
-import { MODALITIES, STRATEGIES } from '../utils/lotteryConfig';
+import { getStrategyLabel, MODALITIES, padTwoDigits, STRATEGIES } from '../utils/lotteryConfig';
 import { InteractiveVolante } from './InteractiveVolante';
-import { LotteryBall } from './LotteryBall';
 
 interface GeneratorWorkspaceProps {
   modality: ModalityId;
@@ -20,6 +19,7 @@ interface GeneratorWorkspaceProps {
   summary: HistoricalSummary;
   strategy: StrategyId;
   onStrategyChange: (s: StrategyId) => void;
+  onOpenFechamento: () => void;
   filters: FilterConfig;
   onFiltersChange: (next: FilterConfig) => void;
   onResetFilters: () => void;
@@ -41,6 +41,7 @@ export function GeneratorWorkspace({
   summary,
   strategy,
   onStrategyChange,
+  onOpenFechamento,
   filters,
   onFiltersChange,
   onResetFilters,
@@ -56,6 +57,9 @@ export function GeneratorWorkspace({
 }: GeneratorWorkspaceProps) {
   const config = MODALITIES[modality];
   const theme = config.theme;
+  const resultsRef = useRef<HTMLElement>(null);
+  const [showMobileResults, setShowMobileResults] = useState(false);
+  const [batchSelection, setBatchSelection] = useState<Pick<FilterConfig, 'fixedNumbers' | 'excludedNumbers'> | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
@@ -109,10 +113,52 @@ export function GeneratorWorkspace({
 
   const unsavedCount = generatedGames.filter((g) => !savedSignatures.has(g.signature)).length;
 
+  const focusResults = () => {
+    resultsRef.current?.focus({ preventScroll: true });
+    resultsRef.current?.scrollIntoView({ block: 'start' });
+  };
+
+  useEffect(() => {
+    if (showMobileResults && window.matchMedia('(max-width: 1023px)').matches) {
+      focusResults();
+    }
+  }, [showMobileResults]);
+
+  const handleGenerate = () => {
+    setBatchSelection({
+      fixedNumbers: filters.fixedNumbers,
+      excludedNumbers: filters.excludedNumbers,
+    });
+    onGenerate();
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      if (showMobileResults) focusResults();
+      setShowMobileResults(true);
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-      {/* Left Configuration Column */}
-      <aside className={`lg:col-span-5 bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6 space-y-5`}>
+      <div className={`min-w-0 lg:col-start-6 lg:col-span-7 lg:row-start-1 ${showMobileResults ? 'hidden lg:block' : ''}`}>
+        <InteractiveVolante
+          modality={modality}
+          stats={stats}
+          hasDraws={hasDraws}
+          latestDrawNumbers={latestNumbers}
+          fixedNumbers={filters.fixedNumbers}
+          excludedNumbers={filters.excludedNumbers}
+          onToggleFixed={handleToggleFixed}
+          onToggleExcluded={handleToggleExcluded}
+          onClearSelections={() =>
+            onFiltersChange({
+              ...filters,
+              fixedNumbers: [],
+              excludedNumbers: [],
+            })
+          }
+        />
+      </div>
+
+      <aside className={`min-w-0 lg:col-start-1 lg:col-span-5 lg:row-start-1 lg:row-span-2 bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6 space-y-5 ${showMobileResults ? 'hidden lg:block' : ''}`}>
         <div>
           <div className="flex items-center justify-between gap-2 mb-3">
             <h2 className="text-base font-semibold text-slate-900">
@@ -171,6 +217,14 @@ export function GeneratorWorkspace({
               {activeStrategyInfo.description}
             </p>
           )}
+
+          <button type="button" onClick={onOpenFechamento}
+            className={`mt-3 min-h-11 w-full rounded-lg border p-3 text-left ${theme.softSurface}`}>
+            <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+              Fechamento matemático <span aria-hidden="true">→</span>
+            </span>
+            <span className="mt-1 block text-xs">Calcule a cobertura de um grupo de dezenas.</span>
+          </button>
         </div>
 
         {/* Mobile quick quantity + filters toggle */}
@@ -195,11 +249,13 @@ export function GeneratorWorkspace({
 
             <button
               type="button"
+              aria-expanded={showMobileFilters}
+              aria-controls="generator-filters"
               onClick={() => setShowMobileFilters((prev) => !prev)}
               className="lg:hidden h-11 px-3.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Filtros</span>
+              <span>Filtros avançados</span>
               {showMobileFilters ? (
                 <ChevronUp className="w-3.5 h-3.5" />
               ) : (
@@ -209,7 +265,7 @@ export function GeneratorWorkspace({
           </div>
 
           {/* Combinatorial Filters: collapsible on mobile, always open on desktop */}
-          <div className={`${showMobileFilters ? 'block' : 'hidden'} lg:block pt-2 space-y-3`}>
+          <div id="generator-filters" className={`${showMobileFilters ? 'block' : 'hidden'} lg:block pt-2 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-slate-900">
                 Filtros Combinatórios
@@ -363,30 +419,36 @@ export function GeneratorWorkspace({
             </label>
           </div>
 
-          <button
-            type="button"
-            onClick={onGenerate}
-            className={`w-full h-11 px-5 rounded-lg ${theme.primaryBtn} text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap`}
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>
-              Gerar {gameCount} {gameCount === 1 ? 'Combinação' : 'Combinações'}
-            </span>
+          <button type="button" onClick={handleGenerate}
+            className={`hidden w-full min-h-11 rounded-lg px-5 text-sm font-semibold lg:inline-flex items-center justify-center gap-2 ${theme.primaryBtn}`}>
+            <Sparkles className="size-4" />
+            <span>Gerar {gameCount} {gameCount === 1 ? 'jogo' : 'jogos'}</span>
           </button>
+          {!showMobileResults && generatedGames.length > 0 && (
+            <button type="button" onClick={() => setShowMobileResults(true)}
+              className={`lg:hidden w-full min-h-11 rounded-lg border text-sm font-semibold ${theme.softSurface}`}>
+              Ver jogos gerados
+            </button>
+          )}
         </div>
       </aside>
 
-      {/* Right Volante + Generated Games Column */}
-      <div className="lg:col-span-7 space-y-4 sm:space-y-6">
-        <section className={`bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6`}>
+      <div className={`min-w-0 lg:col-start-6 lg:col-span-7 lg:row-start-2 ${showMobileResults ? '' : 'hidden lg:block'}`}>
+        <section ref={resultsRef} tabIndex={-1} aria-labelledby="generated-games-heading" className={`scroll-mt-18 bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6`}>
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Combinações Geradas · {config.name}
+            <div className="w-full lg:w-auto">
+              <button type="button" onClick={() => {
+                setShowMobileResults(false);
+                window.scrollTo({ top: 0 });
+              }} className={`lg:hidden min-h-11 text-sm font-semibold ${theme.brandText}`}>
+                <span aria-hidden="true">← </span>Editar volante
+              </button>
+              <h2 id="generated-games-heading" className="text-xl lg:text-base font-semibold text-slate-900">
+                Jogos gerados
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                 {generatedGames.length > 0
-                  ? `${generatedGames.length} jogos prontos · ${savedSignatures.size} protegidos`
+                  ? `${generatedGames.length} ${generatedGames.length === 1 ? 'jogo' : 'jogos'} · ${getStrategyLabel(generatedGames[0].strategy)}`
                   : `${savedSignatures.size} jogos protegidos contra repetição`}
               </p>
             </div>
@@ -395,13 +457,21 @@ export function GeneratorWorkspace({
               <button
                 type="button"
                 onClick={onSaveAllGames}
-                className={`min-h-[40px] px-4 py-2 rounded-lg ${theme.primaryBtn} text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0`}
+                className={`hidden lg:inline-flex min-h-[40px] px-4 py-2 rounded-lg ${theme.primaryBtn} text-xs font-semibold items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0`}
               >
                 <Bookmark className="w-3.5 h-3.5" />
                 <span>Salvar Todos ({unsavedCount})</span>
               </button>
             )}
           </div>
+
+          {batchSelection && generatedGames.length > 0 &&
+            (batchSelection.fixedNumbers.length > 0 || batchSelection.excludedNumbers.length > 0) && (
+              <div className={`mt-3 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-xs tabular-nums ${theme.softSurface}`}>
+                {batchSelection.fixedNumbers.length > 0 && <span><strong>Fixadas</strong> · {batchSelection.fixedNumbers.map(padTwoDigits).join(', ')}</span>}
+                {batchSelection.excludedNumbers.length > 0 && <span><strong>Excluídas</strong> · {batchSelection.excludedNumbers.map(padTwoDigits).join(', ')}</span>}
+              </div>
+            )}
 
           {generationNotice && (
             <div className="mt-4 p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -424,17 +494,17 @@ export function GeneratorWorkspace({
                 Nenhum palpite gerado ainda.
               </p>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                Toque em <strong>Gerar Combinações</strong> para criar jogos inéditos dentro dos filtros.
+                Toque em <strong>Gerar jogos</strong> para criar jogos inéditos dentro dos filtros.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 mt-2">
+            <div className="mt-3 space-y-3">
               {generatedGames.map((game, index) => {
                 const isSaved = savedSignatures.has(game.signature);
                 const isCopied = copiedId === game.id;
 
                 return (
-                  <div key={game.id} className="py-4 flex flex-col gap-3">
+                  <div key={game.id} className={`rounded-xl border p-3 sm:p-4 flex flex-col gap-3 ${theme.cardBorder}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums">
                         <span className="font-semibold text-slate-800">
@@ -508,17 +578,16 @@ export function GeneratorWorkspace({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {game.numbers.map((num, ballIdx) => (
-                        <LotteryBall
-                          key={`${game.id}-${num}`}
-                          number={num}
-                          modality={modality}
-                          size="sm"
-                          animate
-                          animationIndex={index * 3 + ballIdx}
-                        />
-                      ))}
+                    <div className="grid grid-cols-5 gap-1.5 sm:flex sm:flex-wrap">
+                      {game.numbers.map((num) => {
+                        const fixed = batchSelection?.fixedNumbers.includes(num);
+                        return (
+                          <span key={num} aria-label={fixed ? `${padTwoDigits(num)}, fixada` : undefined}
+                            className={`inline-grid min-h-9 min-w-9 place-items-center rounded-full border font-mono text-sm font-semibold tabular-nums ${fixed ? `${config.ballBg} border-transparent` : `bg-white ${config.ballBorder} ${theme.brandText}`}`}>
+                            {padTwoDigits(num)}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -527,23 +596,19 @@ export function GeneratorWorkspace({
           )}
         </section>
 
-        <InteractiveVolante
-          modality={modality}
-          stats={stats}
-          hasDraws={hasDraws}
-          latestDrawNumbers={latestNumbers}
-          fixedNumbers={filters.fixedNumbers}
-          excludedNumbers={filters.excludedNumbers}
-          onToggleFixed={handleToggleFixed}
-          onToggleExcluded={handleToggleExcluded}
-          onClearSelections={() =>
-            onFiltersChange({
-              ...filters,
-              fixedNumbers: [],
-              excludedNumbers: [],
-            })
-          }
-        />
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-20 space-y-2 border-t border-slate-200 bg-white px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:hidden">
+        {showMobileResults && unsavedCount > 0 && (
+          <button type="button" onClick={onSaveAllGames}
+            className={`w-full min-h-11 rounded-lg px-4 text-sm font-semibold ${theme.primaryBtn}`}>
+            Salvar todos ({unsavedCount})
+          </button>
+        )}
+        <button type="button" onClick={handleGenerate}
+          className={`w-full min-h-11 rounded-lg border px-4 text-sm font-semibold ${showMobileResults && unsavedCount > 0 ? theme.softSurface : theme.primaryBtn}`}>
+          {showMobileResults ? 'Gerar novamente' : `Gerar ${gameCount} ${gameCount === 1 ? 'jogo' : 'jogos'}`}
+        </button>
       </div>
     </div>
   );

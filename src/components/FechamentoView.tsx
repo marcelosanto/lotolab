@@ -1,5 +1,5 @@
 import { Bookmark, Check, Copy, Layers, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DrawRecord,
   FilterConfig,
@@ -7,11 +7,9 @@ import {
   ModalityId,
   NumberStat,
 } from '../types/lottery';
-import {
-  binomial,
-  FechamentoOutcome,
-  runFechamentoSetCover,
-} from '../utils/fechamentoEngine';
+import { binomial } from '../utils/combinations';
+import type { FechamentoOutcome } from '../utils/fechamentoEngine';
+import { runTask } from '../utils/taskClient';
 import { MODALITIES, padTwoDigits } from '../utils/lotteryConfig';
 import { LotteryBall } from './LotteryBall';
 
@@ -68,21 +66,20 @@ export function FechamentoView({
   const [guarantee, setGuarantee] = useState<number>(
     config.guaranteeOptions[0].guarantee
   );
-  const [maxGames, setMaxGames] = useState<number | null>(null);
+  const [maxGames, setMaxGames] = useState<number | null>(10);
   const [applyFilters, setApplyFilters] = useState<boolean>(true);
   const [outcome, setOutcome] = useState<FechamentoOutcome | null>(null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Reset sensible defaults whenever modality changes
   useEffect(() => {
-    const modConfig = MODALITIES[modality];
-    setHasCustomPool(false);
-    setPoolSizeTarget(modConfig.defaultPoolSize);
-    setPoolNumbers(buildTopPool(stats, modConfig.defaultPoolSize, rankMode));
-    setGuarantee(modConfig.guaranteeOptions[0].guarantee);
-    setMaxGames(null);
+    setRunning(false);
     setOutcome(null);
-  }, [modality]); // eslint-disable-line react-hooks/exhaustive-deps
+    setError('');
+    return () => request.current?.abort();
+  }, [draws, filters, poolNumbers, guarantee, maxGames, applyFilters]);
 
   // Re-sync Top-N pool when spreadsheet stats arrive and user hasn't customized manually
   useEffect(() => {
@@ -119,19 +116,26 @@ export function FechamentoView({
     }
   };
 
-  const handleRunFechamento = () => {
-    const result = runFechamentoSetCover({
-      modality,
-      poolNumbers,
-      guarantee,
-      maxGames,
-      applyFilters,
-      filters,
-      stats,
-      draws,
-      savedSignatures,
-    });
-    setOutcome(result);
+  const handleRunFechamento = async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setRunning(true);
+    setError('');
+    setOutcome(null);
+
+    try {
+      const result = await runTask('fechamento', {
+        modality, poolNumbers, guarantee, maxGames, applyFilters, filters, stats, draws, savedSignatures,
+      }, { signal: controller.signal });
+      if (!controller.signal.aborted) setOutcome(result);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setError(error instanceof Error ? error.message : 'Falha no cálculo do fechamento.');
+      }
+    } finally {
+      if (!controller.signal.aborted) setRunning(false);
+    }
   };
 
   const handleCopy = async (game: GeneratedGame) => {
@@ -269,16 +273,16 @@ export function FechamentoView({
         <section className={`bg-white border ${theme.cardBorder} rounded-xl p-4 sm:p-6 space-y-4`}>
           <div className="pb-3 border-b border-slate-100">
             <h2 className="text-base font-semibold text-slate-900">
-              2. Garantia e Cobertura (Greedy Set Cover)
+              2. Cobertura do fechamento
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Define o acerto mínimo garantido caso os números sorteados caiam dentro do seu pool.
+              Escolha quantas dezenas cada subconjunto-alvo contém. A cobertura indica a fração desses subconjuntos que aparece em pelo menos um jogo.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-xs font-medium text-slate-600">Garantia mínima (g)</span>
+              <span className="text-xs font-medium text-slate-600">Dezenas por subconjunto-alvo</span>
               <select
                 value={guarantee}
                 onChange={(e) => {
@@ -305,7 +309,7 @@ export function FechamentoView({
                 }}
                 className={`mt-1 w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none ${theme.focusBorder}`}
               >
-                <option value="unlimited">Sem limite (cobertura máxima)</option>
+                <option value="unlimited">Sem limite de jogos</option>
                 <option value="10">Até 10 jogos</option>
                 <option value="20">Até 20 jogos</option>
                 <option value="30">Até 30 jogos</option>
@@ -323,7 +327,7 @@ export function FechamentoView({
               className="mt-0.5 w-4 h-4 rounded border-slate-300 text-slate-900"
             />
             <span className="text-xs text-slate-600 leading-relaxed">
-              Aplicar os filtros combinatórios (soma, pares/ímpares e consecutivos) e bloquear combinações já salvas no navegador.
+              Aplicar os filtros do gerador. Jogos já salvos são excluídos em qualquer configuração.
             </span>
           </label>
 
@@ -351,20 +355,22 @@ export function FechamentoView({
 
           {poolReady && totalTargetSubsets > 12000 && (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-              Para {poolNumbers.length} dezenas e garantia de {guarantee}, existem{' '}
-              {totalTargetSubsets.toLocaleString('pt-BR')} subconjuntos. O motor avaliará uma amostra estratificada de 12.000 subconjuntos para responder instantaneamente; reduza o pool para {currentGuaranteeOption.maxRecommendedPool} dezenas para cobertura exata 100%.
+              Para {poolNumbers.length} dezenas no pool e subconjuntos de {guarantee}, existem{' '}
+              {totalTargetSubsets.toLocaleString('pt-BR')} subconjuntos. O motor avaliará uma amostra de até 12.000 subconjuntos. Reduza o pool para avaliar todos os subconjuntos.
             </p>
           )}
 
           <button
             type="button"
-            disabled={!poolReady}
+            disabled={!poolReady || running}
             onClick={handleRunFechamento}
             className={`w-full h-11 px-5 rounded-lg ${theme.primaryBtn} text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             <Sparkles className="w-4 h-4" />
-            <span>Calcular Fechamento Otimizado</span>
+            <span>{running ? 'Calculando…' : 'Calcular fechamento'}</span>
           </button>
+          {running && <p role="status" className="text-sm text-slate-600">Calculando cobertura em segundo plano…</p>}
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         </section>
       </div>
 
@@ -378,7 +384,7 @@ export function FechamentoView({
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                 {outcome
-                  ? `${outcome.games.length} jogos selecionados · ${outcome.coveragePercent}% de cobertura`
+                  ? `${outcome.games.length} jogos selecionados · ${outcome.coveragePercent}% de cobertura ${outcome.isExactCoverage ? 'exata' : 'na amostra'}`
                   : 'Selecione o pool e calcule a cobertura para visualizar os jogos'}
               </p>
             </div>
@@ -429,10 +435,24 @@ export function FechamentoView({
                   {outcome.coveredSubsets.toLocaleString('pt-BR')}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  de {outcome.evaluatedTargetSubsets.toLocaleString('pt-BR')}
+                  de {outcome.evaluatedTargetSubsets.toLocaleString('pt-BR')} avaliados
+                  {' · '}{outcome.totalTargetSubsets.toLocaleString('pt-BR')} possíveis
                 </div>
               </div>
             </div>
+          )}
+
+          {!!outcome?.evaluatedCandidates && (
+            <p className="mt-3 text-xs text-slate-600">
+              Busca {outcome.evaluatedCandidates === outcome.totalCombinationsFull ? 'completa' : 'amostrada'} de bilhetes:
+              {' '}{outcome.evaluatedCandidates.toLocaleString('pt-BR')} de {outcome.totalCombinationsFull.toLocaleString('pt-BR')} candidatos avaliados.
+            </p>
+          )}
+
+          {outcome?.isExactCoverage && outcome.coveragePercent === 100 && (
+            <p className="mt-3 text-sm text-slate-700">
+              Se pelo menos {guarantee} dezenas sorteadas estiverem no pool, algum jogo selecionado terá pelo menos {guarantee} acertos.
+            </p>
           )}
 
           {outcome?.notice && (
@@ -450,7 +470,7 @@ export function FechamentoView({
                 Pronto para calcular o fechamento matemático.
               </p>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                O algoritmo guloso seleciona o menor conjunto de volantes que cobre todas as combinações da garantia escolhida dentro do seu grupo de dezenas.
+                A cada etapa, o algoritmo escolhe o bilhete que cobre mais subconjuntos ainda descobertos.
               </p>
             </div>
           ) : (

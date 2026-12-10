@@ -262,18 +262,3 @@ export function parseLotteryArrayBuffer(
     warnings: warnings.slice(0, 10),
   };
 }
-
-export async function parseLotterySpreadsheet(file: File): Promise<ParsedWorkbookResult> {
-  const buffer = await file.arrayBuffer();
-  return parseLotteryArrayBuffer(buffer, file.name);
-}
-
-export async function loadFolderSpreadsheet(modality: ModalityId): Promise<ParsedWorkbookResult> {
-  const config = MODALITIES[modality];
-  const response = await fetch(config.excelPath);
-  if (!response.ok) {
-    throw new Error(`Não foi possível abrir a planilha ${config.excelPath} da pasta planilhas.`);
-  }
-  const buffer = await response.arrayBuffer();
-  return parseLotteryArrayBuffer(buffer, `${modality}.xlsx`);
-}

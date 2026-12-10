@@ -31,6 +31,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Verificar tipos
         run: bun run lint
+      - name: Testar os algoritmos
+        run: bun test
       - name: Gerar site
         run: bun run build
       - uses: actions/configure-pages@v5

@@ -1,7 +1,8 @@
 import { ArrowUpDown, Download, FileSpreadsheet, FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { HistoricalSummary, ModalityId, NumberStat } from '../types/lottery';
+import { DrawRecord, HistoricalSummary, ModalityId, NumberStat } from '../types/lottery';
 import { MODALITIES, padTwoDigits } from '../utils/lotteryConfig';
+import { BacktestPanel } from './BacktestPanel';
 import { LotteryBall } from './LotteryBall';
 
 type SortField = 'number' | 'totalFreq' | 'recentFreq' | 'currentDelay' | 'hybridScore';
@@ -10,6 +11,7 @@ type QuickFilter = 'todas' | 'quentes' | 'atrasadas';
 interface StatisticsViewProps {
   modality: ModalityId;
   stats: NumberStat[];
+  draws: DrawRecord[];
   summary: HistoricalSummary;
   onTriggerUpload: () => void;
   onLoadFolderSpreadsheet: () => void;
@@ -18,6 +20,7 @@ interface StatisticsViewProps {
 export function StatisticsView({
   modality,
   stats,
+  draws,
   summary,
   onTriggerUpload,
   onLoadFolderSpreadsheet,
@@ -26,6 +29,7 @@ export function StatisticsView({
   const theme = config.theme;
   const [sortField, setSortField] = useState<SortField>('hybridScore');
   const [sortAsc, setSortAsc] = useState(false);
+  const [showFullRanking, setShowFullRanking] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('todas');
 
   const handleSort = (field: SortField) => {
@@ -191,7 +195,11 @@ export function StatisticsView({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setQuickFilter(tab.id)}
+                aria-pressed={quickFilter === tab.id}
+                onClick={() => {
+                  setQuickFilter(tab.id);
+                  setShowFullRanking(false);
+                }}
                 className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   quickFilter === tab.id
                     ? 'bg-white text-slate-900 shadow-sm'
@@ -204,7 +212,42 @@ export function StatisticsView({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="sm:hidden">
+          {quickFilter === 'todas' && (
+            <label className="flex items-center gap-2 px-4 py-2 text-sm">
+              Ordenar por
+              <select className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-200 px-2"
+                value={sortField} onChange={(event) => handleSort(event.target.value as SortField)}>
+                <option value="hybridScore">Peso híbrido</option>
+                <option value="totalFreq">Frequência total</option>
+                <option value="recentFreq">Frequência recente</option>
+                <option value="currentDelay">Atraso</option>
+                <option value="number">Dezena</option>
+              </select>
+            </label>
+          )}
+          <ul className="divide-y divide-slate-100">
+            {displayedStats.slice(0, showFullRanking ? displayedStats.length : 10).map((stat) => (
+              <li key={stat.number} className="flex items-center gap-3 px-4 py-2 text-sm">
+                <span className={`grid size-9 shrink-0 place-items-center rounded-full font-mono font-bold ${config.ballBg}`}>
+                  {padTwoDigits(stat.number)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium tabular-nums">{stat.totalFreq} no histórico · {stat.recentFreq} recentes</p>
+                  <p className="text-xs text-slate-600 tabular-nums">{stat.currentDelay} de atraso · Peso {Math.round(stat.hybridScore * 100)}%</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {displayedStats.length > 10 && (
+            <button type="button" aria-expanded={showFullRanking} onClick={() => setShowFullRanking((current) => !current)}
+              className={`w-full min-h-11 border-t border-slate-100 text-sm font-semibold ${theme.brandText}`}>
+              {showFullRanking ? 'Mostrar 10 dezenas' : `Mostrar as ${displayedStats.length} dezenas`}
+            </button>
+          )}
+        </div>
+
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
@@ -330,6 +373,7 @@ export function StatisticsView({
           </table>
         </div>
       </section>
+      <BacktestPanel modality={modality} draws={draws} />
     </div>
   );
 }

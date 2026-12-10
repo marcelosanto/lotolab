@@ -14,6 +14,8 @@ import {
   sumNumbers,
 } from './lotteryConfig';
 
+import { binomial, enumerateCombinations } from './combinations';
+
 export interface GenerationOptions {
   modality: ModalityId;
   count: number;
@@ -22,6 +24,7 @@ export interface GenerationOptions {
   stats: NumberStat[];
   draws: DrawRecord[];
   savedSignatures: Set<string>;
+  random?: () => number;
 }
 
 export interface GenerationOutcome {
@@ -49,14 +52,15 @@ function getStrategyWeight(stat: NumberStat, strategy: StrategyId, hasDraws: boo
 
 function pickWeightedWithoutReplacement(
   candidates: Array<{ number: number; weight: number }>,
-  amount: number
+  amount: number,
+  random: () => number,
 ): number[] {
-  const pool = candidates.map((c) => ({ ...c }));
+  const pool = [...candidates];
   const picked: number[] = [];
 
   for (let i = 0; i < amount && pool.length > 0; i += 1) {
     const totalWeight = pool.reduce((acc, item) => acc + item.weight, 0);
-    let threshold = Math.random() * totalWeight;
+    let threshold = random() * totalWeight;
     let chosenIdx = pool.length - 1;
 
     for (let j = 0; j < pool.length; j += 1) {
@@ -75,7 +79,7 @@ function pickWeightedWithoutReplacement(
 }
 
 export function generateGames(options: GenerationOptions): GenerationOutcome {
-  const { modality, count, strategy, filters, stats, draws, savedSignatures } = options;
+  const { modality, count, strategy, filters, stats, draws, savedSignatures, random = Math.random } = options;
   const config = MODALITIES[modality];
 
   const excludedSet = new Set(filters.excludedNumbers);
@@ -96,6 +100,7 @@ export function generateGames(options: GenerationOptions): GenerationOutcome {
     };
   }
 
+  fixedValid.sort((a, b) => a - b);
   const fixedSet = new Set(fixedValid);
   const remainingNeeded = config.pickCount - fixedValid.length;
   const hasDraws = draws.length > 0;
@@ -117,6 +122,36 @@ export function generateGames(options: GenerationOptions): GenerationOutcome {
   }
 
   const latestDrawNumbers = hasDraws ? new Set(draws[draws.length - 1].numbers) : null;
+  const available = candidatePool.map(({ number }) => number).sort((a, b) => a - b);
+  const fixedSum = sumNumbers(fixedValid);
+  const minSum = fixedSum + sumNumbers(available.slice(0, remainingNeeded));
+  const maxSum = fixedSum + sumNumbers(available.slice(available.length - remainingNeeded));
+  const canMeetCount = (matches: (number: number) => boolean, min: number, max: number) => {
+    const fixedMatches = fixedValid.filter(matches).length;
+    const availableMatches = available.filter(matches).length;
+    const lowest = fixedMatches + Math.max(0, remainingNeeded - (available.length - availableMatches));
+    const highest = fixedMatches + Math.min(remainingNeeded, availableMatches);
+    return min <= max && min <= highest && max >= lowest;
+  };
+  const impossibleFilter =
+    filters.sumMin > filters.sumMax || filters.sumMin > maxSum || filters.sumMax < minSum
+      ? 'soma'
+      : !canMeetCount((number) => number % 2 === 0, filters.evenMin, filters.evenMax)
+        ? 'quantidade de pares'
+        : latestDrawNumbers && !canMeetCount((number) => latestDrawNumbers.has(number), filters.repeatMin, filters.repeatMax)
+          ? 'repetição do último concurso'
+          : filters.maxConsecutive < Math.max(1, getMaxConsecutiveRun(fixedValid))
+            ? 'sequência de dezenas consecutivas'
+            : null;
+  if (impossibleFilter) {
+    return {
+      games: [],
+      rejectedDuplicates: 0,
+      rejectedFilters: 0,
+      warning: `As dezenas disponíveis não permitem atender ao filtro de ${impossibleFilter}.`,
+    };
+  }
+
   const historicalSignatures = new Set(draws.map((d) => d.signature));
   const batchSignatures = new Set<string>();
 
@@ -124,16 +159,18 @@ export function generateGames(options: GenerationOptions): GenerationOutcome {
   let rejectedDuplicates = 0;
   let rejectedFilters = 0;
 
-  const maxTotalAttempts = Math.max(4000, count * 1200);
-  let attempts = 0;
+  const exhaustive = binomial(candidatePool.length, remainingNeeded) <= 4000;
+  const choices = exhaustive
+    ? Array.from(enumerateCombinations(candidatePool, remainingNeeded), (combination) => ({
+        numbers: combination.map(({ number }) => number),
+        priority: -Math.log(1 - random()) / combination.reduce((weight, item) => weight * item.weight, 1),
+      })).sort((a, b) => a.priority - b.priority)
+    : null;
+  const maxTotalAttempts = choices?.length ?? Math.max(4000, count * 1200);
 
-  while (generated.length < count && attempts < maxTotalAttempts) {
-    attempts += 1;
-
-    const chosenRest =
-      remainingNeeded > 0
-        ? pickWeightedWithoutReplacement(candidatePool, remainingNeeded)
-        : [];
+  for (let attempt = 0; generated.length < count && attempt < maxTotalAttempts; attempt += 1) {
+    const chosenRest = choices?.[attempt].numbers ??
+      pickWeightedWithoutReplacement(candidatePool, remainingNeeded, random);
     const numbers = [...fixedValid, ...chosenRest].sort((a, b) => a - b);
 
     const sum = sumNumbers(numbers);
@@ -197,7 +234,9 @@ export function generateGames(options: GenerationOptions): GenerationOutcome {
     warning =
       generated.length === 0
         ? 'Nenhuma combinação atendeu todos os filtros combinatórios e o bloqueio anti-repetição. Tente ampliar a faixa de soma, pares/ímpares ou repetições.'
-        : `Foram gerados ${generated.length} de ${count} jogos solicitados antes de atingir o limite de tentativas dos filtros atuais.`;
+        : exhaustive
+          ? `A busca completa encontrou ${generated.length} de ${count} jogos solicitados com as regras atuais.`
+          : `Foram gerados ${generated.length} de ${count} jogos solicitados antes de atingir o limite de tentativas dos filtros atuais.`;
   }
 
   return {
