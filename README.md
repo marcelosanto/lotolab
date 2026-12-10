@@ -28,3 +28,9 @@ Ao alternar entre **Lotofácil** (tema roxo), **Mega-Sena** (tema verde) e **Qui
 npm install
 npm run dev
 ```
+
+## Publicação no GitHub Pages
+
+Em **Settings → Pages → Build and deployment**, selecione **GitHub Actions** como fonte. Com o workflow na branch `main`, cada push nessa branch valida os tipos, gera `dist/` e publica o site. Também é possível disparar **Publicar no GitHub Pages** manualmente pela aba **Actions**, selecionando a branch `main`.
+
+O endereço padrão é [marcelosanto.github.io/lotolab/](https://marcelosanto.github.io/lotolab/). O Vite gera links relativos para os assets, e as planilhas de `public/planilhas/` acompanham o build.
