@@ -1,5 +1,6 @@
 import { Download, FileSpreadsheet, FolderOpen, UploadCloud, X } from 'lucide-react';
 import { ChangeEvent, DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FechamentoView } from './components/FechamentoView';
 import { GeneratorWorkspace } from './components/GeneratorWorkspace';
 import { SavedGamesView } from './components/SavedGamesView';
 import { StatisticsView } from './components/StatisticsView';
@@ -28,7 +29,7 @@ import {
   persistSavedGames,
 } from './utils/storage';
 
-type ActiveTab = 'gerador' | 'estatisticas' | 'salvos';
+type ActiveTab = 'gerador' | 'fechamento' | 'estatisticas' | 'salvos';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('gerador');
@@ -231,9 +232,9 @@ export default function App() {
     }));
   };
 
-  const handleSaveAllGames = () => {
+  const handleSaveAllGames = (gamesToSave: GeneratedGame[] = currentGenerated) => {
     const now = new Date().toISOString();
-    const incoming: SavedGame[] = currentGenerated.map((g) => ({
+    const incoming: SavedGame[] = gamesToSave.map((g) => ({
       ...g,
       savedAt: now,
     }));
@@ -315,8 +316,9 @@ export default function App() {
   };
 
   const navItems: Array<{ id: ActiveTab; label: string; mobileLabel: string }> = [
-    { id: 'gerador', label: 'Gerador', mobileLabel: 'Gerador' },
-    { id: 'estatisticas', label: 'Estatísticas', mobileLabel: 'Estatísticas' },
+    { id: 'gerador', label: 'Gerador', mobileLabel: 'Gerar' },
+    { id: 'fechamento', label: 'Fechamento', mobileLabel: 'Fechar' },
+    { id: 'estatisticas', label: 'Estatísticas', mobileLabel: 'Dados' },
     {
       id: 'salvos',
       label: `Jogos Salvos (${currentSaved.length})`,
@@ -388,7 +390,7 @@ export default function App() {
         {/* Clean single-line mobile tab switcher */}
         <nav
           aria-label="Navegação mobile"
-          className="md:hidden border-t border-slate-100 px-4 grid grid-cols-3 text-xs font-medium text-slate-600"
+          className="md:hidden border-t border-slate-100 px-2 grid grid-cols-4 text-xs font-medium text-slate-600"
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -585,7 +587,19 @@ export default function App() {
             rejectedDuplicates={rejectedDuplicates}
             onGenerate={handleGenerate}
             onSaveGame={handleSaveGame}
-            onSaveAllGames={handleSaveAllGames}
+            onSaveAllGames={() => handleSaveAllGames(currentGenerated)}
+          />
+        )}
+
+        {activeTab === 'fechamento' && (
+          <FechamentoView
+            modality={modality}
+            draws={currentDraws}
+            stats={stats}
+            filters={currentFilters}
+            savedSignatures={savedSignatures}
+            onSaveGame={handleSaveGame}
+            onSaveAllGames={(games) => handleSaveAllGames(games)}
           />
         )}
 

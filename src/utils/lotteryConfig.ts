@@ -15,6 +15,27 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
     accentBorder: 'border-purple-200',
     ballBg: 'bg-purple-700 text-white',
     ballBorder: 'border-purple-700',
+    defaultPoolSize: 18,
+    guaranteeOptions: [
+      {
+        guarantee: 14,
+        label: 'Garantir 14 pontos (se 14+ no grupo)',
+        shortLabel: '14 pts',
+        maxRecommendedPool: 19,
+      },
+      {
+        guarantee: 13,
+        label: 'Garantir 13 pontos (se 13+ no grupo)',
+        shortLabel: '13 pts',
+        maxRecommendedPool: 18,
+      },
+      {
+        guarantee: 12,
+        label: 'Garantir 12 pontos (se 12+ no grupo)',
+        shortLabel: '12 pts',
+        maxRecommendedPool: 17,
+      },
+    ],
     theme: {
       pageBg: 'bg-purple-50/40',
       headerBorder: 'border-purple-200/80',
@@ -54,6 +75,27 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
     accentBorder: 'border-emerald-200',
     ballBg: 'bg-emerald-700 text-white',
     ballBorder: 'border-emerald-700',
+    defaultPoolSize: 12,
+    guaranteeOptions: [
+      {
+        guarantee: 4,
+        label: 'Garantir Quadra (se 4+ no grupo)',
+        shortLabel: 'Quadra (4)',
+        maxRecommendedPool: 15,
+      },
+      {
+        guarantee: 3,
+        label: 'Garantir Terno (se 3+ no grupo)',
+        shortLabel: 'Terno (3)',
+        maxRecommendedPool: 16,
+      },
+      {
+        guarantee: 5,
+        label: 'Garantir Quina (se 5+ no grupo)',
+        shortLabel: 'Quina (5)',
+        maxRecommendedPool: 12,
+      },
+    ],
     theme: {
       pageBg: 'bg-emerald-50/40',
       headerBorder: 'border-emerald-200/80',
@@ -93,6 +135,27 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
     accentBorder: 'border-blue-200',
     ballBg: 'bg-blue-700 text-white',
     ballBorder: 'border-blue-700',
+    defaultPoolSize: 12,
+    guaranteeOptions: [
+      {
+        guarantee: 3,
+        label: 'Garantir Terno (se 3+ no grupo)',
+        shortLabel: 'Terno (3)',
+        maxRecommendedPool: 16,
+      },
+      {
+        guarantee: 4,
+        label: 'Garantir Quadra (se 4+ no grupo)',
+        shortLabel: 'Quadra (4)',
+        maxRecommendedPool: 14,
+      },
+      {
+        guarantee: 2,
+        label: 'Garantir Duque (se 2+ no grupo)',
+        shortLabel: 'Duque (2)',
+        maxRecommendedPool: 20,
+      },
+    ],
     theme: {
       pageBg: 'bg-blue-50/40',
       headerBorder: 'border-blue-200/80',
@@ -121,7 +184,7 @@ export const MODALITIES: Record<ModalityId, ModalityConfig> = {
 };
 
 export const STRATEGIES: Array<{
-  id: StrategyId;
+  id: Exclude<StrategyId, 'fechamento'>;
   label: string;
   description: string;
 }> = [
@@ -146,6 +209,11 @@ export const STRATEGIES: Array<{
     description: 'Distribuição uniforme sujeita exclusivamente aos filtros combinatórios ativos.',
   },
 ];
+
+export function getStrategyLabel(id: StrategyId): string {
+  if (id === 'fechamento') return 'Fechamento Matemático';
+  return STRATEGIES.find((s) => s.id === id)?.label ?? id;
+}
 
 export function createDefaultFilterConfig(modality: ModalityId): FilterConfig {
   const defaults = MODALITIES[modality].defaultFilters;

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ChangeEvent, useMemo, useRef, useState } from 'react';
 import { DrawRecord, ModalityId, SavedGame } from '../types/lottery';
-import { getPrizeTierInfo, MODALITIES, STRATEGIES } from '../utils/lotteryConfig';
+import { getPrizeTierInfo, getStrategyLabel, MODALITIES } from '../utils/lotteryConfig';
 import { LotteryBall } from './LotteryBall';
 
 interface SavedGamesViewProps {
@@ -117,8 +117,7 @@ export function SavedGamesView({
     return filtered;
   }, [gamesWithHits, searchQuery, isChecking, sortByHits]);
 
-  const strategyLabel = (id: SavedGame['strategy']) =>
-    STRATEGIES.find((s) => s.id === id)?.label ?? id;
+  const strategyLabel = (id: SavedGame['strategy']) => getStrategyLabel(id);
 
   const handleCopy = async (game: SavedGame) => {
     try {

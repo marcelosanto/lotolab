@@ -1,6 +1,6 @@
 export type ModalityId = 'lotofacil' | 'megasena' | 'quina';
 
-export type StrategyId = 'hibrido' | 'quentes' | 'atrasados' | 'aleatorio';
+export type StrategyId = 'hibrido' | 'quentes' | 'atrasados' | 'aleatorio' | 'fechamento';
 
 export interface FilterConfig {
   sumMin: number;
@@ -31,6 +31,13 @@ export interface ModalityTheme {
   matchBadge: string;
 }
 
+export interface GuaranteeOption {
+  guarantee: number;
+  label: string;
+  shortLabel: string;
+  maxRecommendedPool: number;
+}
+
 export interface ModalityConfig {
   id: ModalityId;
   name: string;
@@ -46,6 +53,8 @@ export interface ModalityConfig {
   ballBg: string;
   ballBorder: string;
   theme: ModalityTheme;
+  guaranteeOptions: GuaranteeOption[];
+  defaultPoolSize: number;
   defaultFilters: Omit<FilterConfig, 'fixedNumbers' | 'excludedNumbers' | 'avoidHistoricalExact'>;
 }
 
@@ -91,6 +100,7 @@ export interface GeneratedGame {
   maxConsecutive: number;
   repeatedFromLast: number;
   createdAt: string;
+  newlyCoveredCount?: number;
 }
 
 export interface SavedGame extends GeneratedGame {
